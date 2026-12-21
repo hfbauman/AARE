@@ -1165,6 +1165,8 @@
     <string name="phone_tab_recents">Recents</string>
     <string name="phone_tab_contacts">Contacts</string>
     <string name="phone_tab_keypad">Keypad</string>
+    <string name="phone_contacts_favorites">Favorites</string>
+    <string name="phone_contacts_alpha_jump">A–Z</string>
     <string name="phone_permissions_placeholder">Allow calls, call history and contacts in AARE on the phone (Finish setting up).</string>
     <string name="phone_notice_calling_title">Calling</string>
     <string name="phone_no_recent_calls">No recent calls</string>

@@ -76,4 +76,44 @@ class ContactCalleesTest {
         // Before Android 10 there was no such limit.
         assertFalse(VoipCalls.startBlocked(sdk = 28, locked = false, activityVisible = false, canDrawOverlays = false))
     }
+
+    @Test
+    fun favouritesAppearFirstFollowedByAllOtherContacts() {
+        val mixed = listOf(
+            ContactRow("Alice", phone, dataId = 1, rawContactId = 10, data1 = "111", typeLabel = "Mobile", starred = false),
+            ContactRow("Zoe", phone, dataId = 2, rawContactId = 20, data1 = "222", typeLabel = "Mobile", starred = true),
+            ContactRow("Bob", phone, dataId = 3, rawContactId = 30, data1 = "333", typeLabel = "Mobile", starred = false),
+            ContactRow("Ada", phone, dataId = 4, rawContactId = 40, data1 = "444", typeLabel = "Mobile", starred = true),
+        )
+        val list = contactCallees(mixed, emptyMap())
+        assertEquals(listOf("Zoe", "Ada", "Alice", "Bob"), list.map { it.name })
+        assertEquals(listOf(true, true, false, false), list.map { it.starred })
+    }
+
+    @Test
+    fun contactIndexBucketsFavouritesLettersAccentsAndSymbols() {
+        assertEquals(FAVORITES_INDEX_KEY, contactIndexKey(Callee("Zoe", "1", "", starred = true)))
+        assertEquals("A", contactIndexKey(Callee("alice", "1", "")))
+        assertEquals("E", contactIndexKey(Callee("Émile", "1", "")))
+        assertEquals("#", contactIndexKey(Callee("123 Taxi", "1", "")))
+        assertEquals("#", contactIndexKey(Callee("", "555", "")))
+    }
+
+    @Test
+    fun buildContactIndexPlacesHeadersAndTracksJumpPositions() {
+        val callees = listOf(
+            Callee("Zoe", "1", "", starred = true),
+            Callee("Alice", "2", ""),
+            Callee("Aaron", "3", ""),
+            Callee("Émile", "4", ""),
+            Callee("911", "911", ""),
+        )
+        val index = buildContactIndex(callees)
+        assertEquals(mapOf(FAVORITES_INDEX_KEY to 0, "A" to 2, "E" to 5, "#" to 7), index.keyPositions)
+        assertEquals(ContactListItem.Header(FAVORITES_INDEX_KEY), index.items[0])
+        assertEquals(ContactListItem.Entry(callees[0]), index.items[1])
+        assertEquals(ContactListItem.Header("A"), index.items[2])
+        assertEquals(ContactListItem.Header("E"), index.items[5])
+        assertEquals(ContactListItem.Header("#"), index.items[7])
+    }
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,19 +36,23 @@ import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 import net.prototux.aare.R
 import net.prototux.aare.car.Calls
 import net.prototux.aare.car.VoipApp
@@ -69,7 +76,7 @@ import net.prototux.aare.ui.theme.LocalCarColors
 import net.prototux.aare.ui.theme.LocalCarDimens
 
 /** One number to call: a recent call or a contact, or a contact through a calling app ([voip]). */
-internal data class Callee(val name: String, val number: String, val detail: String, val type: Int = 0, val voip: VoipTarget? = null)
+internal data class Callee(val name: String, val number: String, val detail: String, val type: Int = 0, val voip: VoipTarget? = null, val starred: Boolean = false)
 
 private enum class PhoneTab(val labelRes: Int) { RECENTS(R.string.phone_tab_recents), CONTACTS(R.string.phone_tab_contacts), KEYPAD(R.string.phone_tab_keypad) }
 
@@ -92,6 +99,22 @@ internal fun PhoneScreen(runtime: CarRuntime, modifier: Modifier) {
     }
     var tab by remember { mutableStateOf(PhoneTab.RECENTS) }
     var reload by remember { mutableIntStateOf(0) }
+    var showAlphaJump by remember { mutableStateOf(false) }
+    val contactsListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    val contacts by produceState<List<Callee>?>(null, reload) { value = withContext(Dispatchers.IO) { contacts(context) } }
+    val contactIndex = remember(contacts) { contacts?.let(::buildContactIndex) }
+    val activeTab = if (driving && tab == PhoneTab.KEYPAD) PhoneTab.RECENTS else tab
+    LaunchedEffect(activeTab) { if (activeTab != PhoneTab.CONTACTS) showAlphaJump = false }
+    DisposableEffect(showAlphaJump) {
+        if (showAlphaJump) {
+            val back: () -> Boolean = { showAlphaJump = false; true }
+            runtime.registerScreenBack(CarRuntime.PHONE_ID, back)
+            onDispose { runtime.unregisterScreenBack(CarRuntime.PHONE_ID, back) }
+        } else {
+            onDispose {}
+        }
+    }
     // While a call is on, show it with a hang-up button; poll: no listener survives the screen anyway.
     val inCall by produceState(false) {
         while (true) { value = Calls.state(context) != TelephonyManager.CALL_STATE_IDLE; delay(1_500) }
@@ -109,21 +132,44 @@ internal fun PhoneScreen(runtime: CarRuntime, modifier: Modifier) {
     }
 
     Column(modifier.background(MaterialTheme.colorScheme.background).padding(horizontal = 24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             PhoneTab.entries.forEach { t ->
                 if (t != PhoneTab.KEYPAD || !driving) Pill(stringResource(t.labelRes), selected = tab == t, onClick = { tab = t })
+            }
+            if (activeTab == PhoneTab.CONTACTS && !contacts.isNullOrEmpty()) {
+                Spacer(Modifier.weight(1f))
+                Pill(stringResource(R.string.phone_contacts_alpha_jump), selected = showAlphaJump, onClick = { showAlphaJump = !showAlphaJump })
             }
         }
         if (inCall && Calls.canEnd) InCallCard { Calls.end(context) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (if (driving && tab == PhoneTab.KEYPAD) PhoneTab.RECENTS else tab) {
+            when (activeTab) {
                 PhoneTab.RECENTS -> {
                     val recents by produceState<List<Callee>?>(null, reload) { value = withContext(Dispatchers.IO) { recents(context) } }
                     CalleeList(recents, stringResource(R.string.phone_no_recent_calls), call)
                 }
                 PhoneTab.CONTACTS -> {
-                    val contacts by produceState<List<Callee>?>(null, reload) { value = withContext(Dispatchers.IO) { contacts(context) } }
-                    CalleeList(contacts, stringResource(R.string.phone_no_contacts), call)
+                    when {
+                        contactIndex == null -> Placeholder(stringResource(R.string.common_loading), loading = true)
+                        contactIndex.items.isEmpty() -> Placeholder(stringResource(R.string.phone_no_contacts), loading = false, icon = Icons.Rounded.Person)
+                        showAlphaJump -> AlphaJumpGrid(
+                            availableKeys = contactIndex.keyPositions.keys,
+                            onSelect = { key ->
+                                showAlphaJump = false
+                                contactIndex.keyPositions[key]?.let { pos ->
+                                    coroutineScope.launch { contactsListState.scrollToItem(pos) }
+                                }
+                            },
+                        )
+                        else -> LazyColumn(state = contactsListState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                            items(contactIndex.items) { item ->
+                                when (item) {
+                                    is ContactListItem.Header -> ContactSectionHeader(item.key) { showAlphaJump = true }
+                                    is ContactListItem.Entry -> CalleeRow(item.callee, call)
+                                }
+                            }
+                        }
+                    }
                 }
                 PhoneTab.KEYPAD -> Keypad { number -> call(Callee("", number, "")) }
             }
@@ -173,31 +219,90 @@ private fun CalleeList(list: List<Callee>?, empty: String, onCall: (Callee) -> U
         list == null -> Placeholder(stringResource(R.string.common_loading), loading = true)
         list.isEmpty() -> Placeholder(empty, loading = false, icon = Icons.Rounded.Person)
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(list) { c ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = LocalCarDimens.current.touchTarget).clip(MaterialTheme.shapes.medium)
-                        .carClickable(MaterialTheme.shapes.medium) { onCall(c) }.padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val icon = when (c.type) {
-                        CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> Icons.AutoMirrored.Rounded.CallMissed
-                        CallLog.Calls.OUTGOING_TYPE -> Icons.AutoMirrored.Rounded.CallMade
-                        CallLog.Calls.INCOMING_TYPE -> Icons.AutoMirrored.Rounded.CallReceived
-                        else -> Icons.Rounded.Person
+            items(list) { c -> CalleeRow(c, onCall) }
+        }
+    }
+}
+
+@Composable
+private fun CalleeRow(c: Callee, onCall: (Callee) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = LocalCarDimens.current.touchTarget).clip(MaterialTheme.shapes.medium)
+            .carClickable(MaterialTheme.shapes.medium) { onCall(c) }.padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon = when (c.type) {
+            CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> Icons.AutoMirrored.Rounded.CallMissed
+            CallLog.Calls.OUTGOING_TYPE -> Icons.AutoMirrored.Rounded.CallMade
+            CallLog.Calls.INCOMING_TYPE -> Icons.AutoMirrored.Rounded.CallReceived
+            else -> Icons.Rounded.Person
+        }
+        val missed = c.type == CallLog.Calls.MISSED_TYPE
+        val appIcon = remember(c.voip) { c.voip?.app?.icon?.asImageBitmap() }
+        Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            if (appIcon != null) Image(appIcon, c.voip?.app?.label, Modifier.size(36.dp))
+            else Icon(icon, null, tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(c.name.ifBlank { c.number }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            if (c.detail.isNotBlank()) Text(c.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        Icon(Icons.Rounded.Call, stringResource(R.string.common_call), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
+    }
+}
+
+@Composable
+private fun ContactSectionHeader(key: String, onOpenJump: () -> Unit) {
+    val isFavorites = key == FAVORITES_INDEX_KEY
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)
+            .clip(MaterialTheme.shapes.small)
+            .carClickable(MaterialTheme.shapes.small, onClick = onOpenJump)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isFavorites) {
+            Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            if (isFavorites) stringResource(R.string.phone_contacts_favorites) else key,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** Alphabet jump picker (★, A–Z, #), like Android Auto's Phone contacts alpha-jump overlay. */
+@Composable
+private fun AlphaJumpGrid(availableKeys: Set<String>, onSelect: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ALPHA_JUMP_KEYS.chunked(7).forEach { row ->
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { key ->
+                    val enabled = key in availableKeys
+                    Box(
+                        Modifier.weight(1f).fillMaxSize()
+                            .clip(MaterialTheme.shapes.small)
+                            .background(if (enabled) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow)
+                            .alpha(if (enabled) 1f else 0.35f)
+                            .carClickable(MaterialTheme.shapes.small, enabled = enabled) { onSelect(key) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (key == FAVORITES_INDEX_KEY) {
+                            Icon(Icons.Rounded.Star, stringResource(R.string.phone_contacts_favorites),
+                                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp))
+                        } else {
+                            Text(key, style = MaterialTheme.typography.titleLarge,
+                                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    val missed = c.type == CallLog.Calls.MISSED_TYPE
-                    val appIcon = remember(c.voip) { c.voip?.app?.icon?.asImageBitmap() }
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                        if (appIcon != null) Image(appIcon, c.voip?.app?.label, Modifier.size(36.dp))
-                        else Icon(icon, null, tint = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(c.name.ifBlank { c.number }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        if (c.detail.isNotBlank()) Text(c.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                    }
-                    Icon(Icons.Rounded.Call, stringResource(R.string.common_call), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
                 }
             }
         }
@@ -257,58 +362,101 @@ private fun recents(context: Context): List<Callee> = runCatching {
 }.getOrDefault(emptyList())
 
 /**
- * Favourite (starred) contacts, or all of them if there are none: their phone numbers, and their
- * calls through the calling apps that can take them ([VoipCalls.available]).
+ * All contacts with favourite (starred) contacts pinned first, followed by the rest alphabetically:
+ * their phone numbers, and their calls through the calling apps that can take them ([VoipCalls.available]).
  */
 private fun contacts(context: Context): List<Callee> = runCatching {
     val apps = VoipCalls.available(context)
     val mimeTypes = listOf(Phone.CONTENT_ITEM_TYPE) + VoipCalls.CALL_MIME_TYPES.filterValues { it in apps }.keys
     val inMimeTypes = "${ContactsContract.Data.MIMETYPE} IN (${mimeTypes.joinToString { "?" }})"
-    fun query(starred: Boolean): List<Callee> {
-        val rows = ArrayList<ContactRow>()
-        context.contentResolver.query(ContactsContract.Data.CONTENT_URI,
-            arrayOf(ContactsContract.Data.DISPLAY_NAME, ContactsContract.Data.MIMETYPE, ContactsContract.Data._ID,
-                ContactsContract.Data.RAW_CONTACT_ID, Phone.NUMBER, Phone.TYPE, Phone.LABEL),
-            if (starred) "$inMimeTypes AND ${ContactsContract.Data.STARRED} = 1" else inMimeTypes, mimeTypes.toTypedArray(),
-            "${ContactsContract.Data.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { c ->
-            while (c.moveToNext()) {
-                val mime = c.getString(1) ?: continue
-                val type = if (mime == Phone.CONTENT_ITEM_TYPE) Phone.getTypeLabel(context.resources, c.getInt(5), c.getString(6)).toString() else ""
-                rows += ContactRow(c.getString(0).orEmpty(), mime, c.getLong(2), c.getLong(3), c.getString(4), type)
-            }
+    val rows = ArrayList<ContactRow>()
+    context.contentResolver.query(ContactsContract.Data.CONTENT_URI,
+        arrayOf(ContactsContract.Data.DISPLAY_NAME, ContactsContract.Data.MIMETYPE, ContactsContract.Data._ID,
+            ContactsContract.Data.RAW_CONTACT_ID, Phone.NUMBER, Phone.TYPE, Phone.LABEL, ContactsContract.Data.STARRED),
+        inMimeTypes, mimeTypes.toTypedArray(),
+        "${ContactsContract.Data.STARRED} DESC, ${ContactsContract.Data.DISPLAY_NAME} COLLATE NOCASE ASC")?.use { c ->
+        while (c.moveToNext()) {
+            val mime = c.getString(1) ?: continue
+            val type = if (mime == Phone.CONTENT_ITEM_TYPE) Phone.getTypeLabel(context.resources, c.getInt(5), c.getString(6)).toString() else ""
+            rows += ContactRow(c.getString(0).orEmpty(), mime, c.getLong(2), c.getLong(3), c.getString(4), type, starred = c.getInt(7) != 0)
         }
-        return contactCallees(rows, apps)
     }
-    query(starred = true).ifEmpty { query(starred = false) }
+    contactCallees(rows, apps)
 }.getOrDefault(emptyList())
 
 /** A contact data row: a phone number ([typeLabel] its type), or a calling app's row for the contact. */
-internal data class ContactRow(val name: String, val mimeType: String, val dataId: Long, val rawContactId: Long, val data1: String?, val typeLabel: String = "")
+internal data class ContactRow(
+    val name: String,
+    val mimeType: String,
+    val dataId: Long,
+    val rawContactId: Long,
+    val data1: String?,
+    val typeLabel: String = "",
+    val starred: Boolean = false,
+)
 
 /**
- * The car's contact list from the contacts' [rows] (sorted by name): their phone numbers, and
- * their calls through [apps] (by package; other apps' rows are left out). A calling app keeps its own
- * copy of the contact, with the phone number it calls: that number is shown with the app's name.
- * Duplicates (same name and digits, and app) go, and the list stops at [limit].
+ * The car's contact list from the contacts' [rows]: favourite (starred) contacts first, then the
+ * rest in order. Their phone numbers, and their calls through [apps] (by package; other apps' rows
+ * are left out). A calling app keeps its own copy of the contact, with the phone number it calls:
+ * that number is shown with the app's name. Duplicates (same name and digits, and app) go, and the
+ * list stops at [limit].
  */
-internal fun contactCallees(rows: List<ContactRow>, apps: Map<String, VoipApp>, limit: Int = 200): List<Callee> {
+internal fun contactCallees(rows: List<ContactRow>, apps: Map<String, VoipApp>, limit: Int = Int.MAX_VALUE): List<Callee> {
     val phoneOfRawContact = rows.filter { it.mimeType == Phone.CONTENT_ITEM_TYPE && !it.data1.isNullOrBlank() }
         .associate { it.rawContactId to it.data1!! }
+    val ordered = rows.filter { it.starred } + rows.filterNot { it.starred }
     val out = ArrayList<Callee>()
     val seen = HashSet<String>()
-    for (r in rows) {
+    for (r in ordered) {
         if (out.size >= limit) break
         if (r.mimeType == Phone.CONTENT_ITEM_TYPE) {
             val number = r.data1?.takeIf { it.isNotBlank() } ?: continue
             if (!seen.add(r.name + number.filter(Char::isDigit))) continue
-            out += Callee(r.name, number, "${r.typeLabel} · $number")
+            out += Callee(r.name, number, "${r.typeLabel} · $number", starred = r.starred)
         } else {
             val app = VoipCalls.CALL_MIME_TYPES[r.mimeType]?.let(apps::get) ?: continue
             // the app's own row holds an id of its own ("123@s.example.net"), not something to show
             val number = phoneOfRawContact[r.rawContactId] ?: r.data1?.substringBefore('@')?.takeIf { it.isNotBlank() } ?: continue
             if (!seen.add(app.packageName + r.name + number.filter(Char::isDigit))) continue
-            out += Callee(r.name, number, "${app.label} · $number", voip = VoipTarget(r.dataId, r.mimeType, app))
+            out += Callee(r.name, number, "${app.label} · $number", voip = VoipTarget(r.dataId, r.mimeType, app), starred = r.starred)
         }
     }
     return out
+}
+
+internal const val FAVORITES_INDEX_KEY = "★"
+
+internal val ALPHA_JUMP_KEYS: List<String> = listOf(FAVORITES_INDEX_KEY) + ('A'..'Z').map { it.toString() } + "#"
+
+internal sealed interface ContactListItem {
+    data class Header(val key: String) : ContactListItem
+    data class Entry(val callee: Callee) : ContactListItem
+}
+
+internal data class ContactIndex(val items: List<ContactListItem>, val keyPositions: Map<String, Int>)
+
+/** Which alpha-jump bucket [callee] belongs to: ★ for favourites, A–Z for Latin initials, # otherwise. */
+internal fun contactIndexKey(callee: Callee): String {
+    if (callee.starred) return FAVORITES_INDEX_KEY
+    val first = callee.name.trimStart().firstOrNull() ?: return "#"
+    val base = Normalizer.normalize(first.toString(), Normalizer.Form.NFD).firstOrNull()?.uppercaseChar() ?: return "#"
+    return if (base in 'A'..'Z') base.toString() else "#"
+}
+
+/** Inserts section headers into [callees] and records each section's LazyColumn index for alpha-jump. */
+internal fun buildContactIndex(callees: List<Callee>): ContactIndex {
+    val items = ArrayList<ContactListItem>(callees.size + 28)
+    val positions = LinkedHashMap<String, Int>()
+    var currentKey: String? = null
+    for (c in callees) {
+        val key = contactIndexKey(c)
+        if (key != currentKey) {
+            positions.putIfAbsent(key, items.size)
+            items += ContactListItem.Header(key)
+            currentKey = key
+        }
+        items += ContactListItem.Entry(c)
+    }
+    return ContactIndex(items, positions)
 }
