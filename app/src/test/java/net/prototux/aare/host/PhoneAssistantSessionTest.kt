@@ -22,8 +22,8 @@ class PhoneAssistantSessionTest {
         assertEquals(State.SPEAKING, s.onSpeaking(true, 7_000))
         assertEquals(State.WAITING, s.onSpeaking(false, 10_000))
         assertEquals(10_000 + PhoneAssistantSession.QUIET_MS, s.nextTick())
-        assertEquals(State.WAITING, s.onTick(11_000))
-        assertEquals(State.ENDED, s.onTick(11_500))
+        assertEquals(State.WAITING, s.onTick(10_000 + PhoneAssistantSession.QUIET_MS - 1))
+        assertEquals(State.ENDED, s.onTick(10_000 + PhoneAssistantSession.QUIET_MS))
         assertEquals(End.QUIET, s.end)
         assertEquals(-1, s.nextTick())
     }
@@ -58,6 +58,22 @@ class PhoneAssistantSessionTest {
         s.onRecording(false, 3_000)
         assertEquals(3_000 + PhoneAssistantSession.ANSWER_WAIT_MS, s.nextTick())
         assertEquals(State.ENDED, s.onTick(3_000 + PhoneAssistantSession.ANSWER_WAIT_MS))
+    }
+
+    @Test
+    fun playbackOverlappingWithFollowUpRecordingDoesNotCountAsAnswer() {
+        s.onRecording(true, 0)
+        s.onRecording(false, 2_000)
+        s.onSpeaking(true, 3_000)
+        // Follow-up recording starts while previous speech/chime is still playing.
+        s.onRecording(true, 4_000)
+        s.onSpeaking(true, 4_100)
+        s.onSpeaking(false, 5_000)
+        s.onRecording(false, 6_000)
+        // Must wait ANSWER_WAIT_MS (not QUIET_MS) for the new answer.
+        assertEquals(6_000 + PhoneAssistantSession.ANSWER_WAIT_MS, s.nextTick())
+        assertEquals(State.WAITING, s.onTick(6_000 + PhoneAssistantSession.QUIET_MS))
+        assertEquals(State.ENDED, s.onTick(6_000 + PhoneAssistantSession.ANSWER_WAIT_MS))
     }
 
     @Test

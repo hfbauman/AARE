@@ -2,6 +2,7 @@ package net.prototux.aare.launch
 
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -322,9 +323,40 @@ class LaunchHostService : ILaunchHost.Stub {
         // voice command activity when it isn't the active one, or the session didn't show.
         val active = PrivilegedCommand.ActiveVoiceService.run()
         if (active.ok && PrivilegedCommand.voicePackage(active.output) == packageName) {
-            val r = PrivilegedCommand.ShowVoiceSession.run()
-            if (PrivilegedCommand.ShowVoiceSession.succeeded(r)) return true
-            Log.w(TAG, "voice session of $packageName not shown (${r.outcome}): ${r.output}")
+            // Android 17+ denies `cmd voiceinteraction show` to shell (ACCESS_VOICE_INTERACTION_SERVICE).
+            val skipShellShow = Build.VERSION.SDK_INT >= 37 && android.os.Process.myUid() == android.os.Process.SHELL_UID
+            if (!skipShellShow) {
+                val r = PrivilegedCommand.ShowVoiceSession.run()
+                if (PrivilegedCommand.ShowVoiceSession.succeeded(r)) return true
+                Log.w(TAG, "voice session of $packageName not shown (${r.outcome}): ${r.output}")
+            }
+            // If power-button long-press is mapped to the digital assistant (5), long-pressing KEYCODE_POWER
+            // opens Gemini's real overlay (FloatyActivity) with auto-mic both locked and unlocked.
+            val powerSetting = PrivilegedCommand.PowerLongPressSetting.run()
+            if (powerSetting.ok && powerSetting.output.trim() == PrivilegedCommand.POWER_LONG_PRESS_ASSISTANT) {
+                val p = PrivilegedCommand.PowerAssistKey.run()
+                if (PrivilegedCommand.PowerAssistKey.succeeded(p)) return true
+                Log.w(TAG, "power assist key for $packageName failed (${p.outcome}): ${p.output}")
+            }
+            // Fallback when power button isn't mapped to assistant:
+            // Locked: KEYCODE_VOICE_ASSIST (231) opens Gemini's overlay over keyguard with mic listening.
+            // Unlocked: ACTION_VOICE_ASSIST opens the voice entrypoint with mic listening.
+            val locked = runCatching { ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }.getOrDefault(false)
+            if (locked) {
+                val key = PrivilegedCommand.AssistKey.run()
+                if (PrivilegedCommand.AssistKey.succeeded(key)) return true
+                Log.w(TAG, "voice assist key for $packageName failed (${key.outcome}): ${key.output}")
+            } else {
+                if (handlesAction(ctx, packageName, PrivilegedCommand.ACTION_VOICE_ASSIST)) {
+                    val va = PrivilegedCommand.VoiceAssist(packageName)
+                    val vr = va.run()
+                    if (va.succeeded(vr)) return true
+                    Log.w(TAG, "voice assist of $packageName not opened (${vr.outcome}): ${vr.output}")
+                }
+                val key = PrivilegedCommand.AssistKey.run()
+                if (PrivilegedCommand.AssistKey.succeeded(key)) return true
+                Log.w(TAG, "voice assist key for $packageName failed (${key.outcome}): ${key.output}")
+            }
         }
         val command = PrivilegedCommand.VoiceCommand(packageName)
         val r = command.run()
@@ -339,16 +371,38 @@ class LaunchHostService : ILaunchHost.Stub {
         // Only the session of the assistant AARE opened: hide acts on the active service, whoever it is.
         val active = PrivilegedCommand.ActiveVoiceService.run()
         if (!active.ok || PrivilegedCommand.voicePackage(active.output) != packageName) return false
-        val r = PrivilegedCommand.HideVoiceSession.run()
-        val ok = PrivilegedCommand.HideVoiceSession.succeeded(r)
-        if (!ok) Log.w(TAG, "voice session of $packageName not hidden (${r.outcome}): ${r.output}")
-        return ok
+        val skipShellHide = Build.VERSION.SDK_INT >= 37 && android.os.Process.myUid() == android.os.Process.SHELL_UID
+        if (!skipShellHide) {
+            val r = PrivilegedCommand.HideVoiceSession.run()
+            if (PrivilegedCommand.HideVoiceSession.succeeded(r)) return true
+            Log.w(TAG, "voice session of $packageName not hidden (${r.outcome}): ${r.output}")
+        }
+        // Android 17+ denies `cmd voiceinteraction hide` to shell: only press Back while a window
+        // of [packageName] (e.g. Gemini FloatyActivity) actually holds focus, so we never press Back
+        // in another app. Try up to twice in case the first Back only collapses an expanded card.
+        var dismissed = false
+        for (attempt in 0 until 2) {
+            val dump = PrivilegedCommand.WindowDisplaysDump.run()
+            if (!dump.ok) return dismissed
+            if (!PrivilegedCommand.isPackageFocused(dump.output, packageName)) return true
+            val back = PrivilegedCommand.BackKey.run()
+            if (!PrivilegedCommand.BackKey.succeeded(back)) {
+                Log.w(TAG, "back key to hide $packageName failed (${back.outcome}): ${back.output}")
+                return false
+            }
+            dismissed = true
+            if (attempt == 0) runCatching { Thread.sleep(300) }
+        }
+        return dismissed
     }
 
     /** Whether [pkg] has an activity for ACTION_VOICE_COMMAND: what showVoiceSession may open. */
+    private fun handlesVoiceCommand(ctx: Context, pkg: String): Boolean =
+        handlesAction(ctx, pkg, Intent.ACTION_VOICE_COMMAND)
+
     @SuppressLint("QueryPermissionsNeeded")
-    private fun handlesVoiceCommand(ctx: Context, pkg: String): Boolean = runCatching {
-        ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VOICE_COMMAND).setPackage(pkg), 0) != null
+    private fun handlesAction(ctx: Context, pkg: String, action: String): Boolean = runCatching {
+        ctx.packageManager.resolveActivity(Intent(action).setPackage(pkg), 0) != null
     }.getOrDefault(false)
 
     /** Launch [pkg]'s main activity onto [onDisplay]. */

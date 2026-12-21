@@ -89,7 +89,8 @@ class PhoneAssistantSession(
     fun onSpeaking(on: Boolean, now: Long): State {
         if (!running) return state
         speech = on
-        if (speaking) answered = true
+        // Playback overlapping with recording (listening chime or tail of previous turn) is not an answer.
+        if (speaking && !recording) answered = true
         return changed(now)
     }
 
@@ -145,8 +146,8 @@ class PhoneAssistantSession(
     }
 
     companion object {
-        const val QUIET_MS = 1_500L
-        const val ANSWER_WAIT_MS = 6_000L
+        const val QUIET_MS = 3_500L
+        const val ANSWER_WAIT_MS = 15_000L
         const val IDLE_MS = 30_000L
         const val MAX_MS = 120_000L
 

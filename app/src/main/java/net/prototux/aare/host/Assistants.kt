@@ -97,13 +97,22 @@ object Assistants {
      */
     fun startOnPhone(context: Context, packageName: String): Boolean {
         val pm = context.packageManager
-        for (action in listOf(Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST)) {
+        // Google's HandsFreeActivity rejects third-party ACTION_VOICE_COMMAND callers; VOICE_ASSIST auto-starts Gemini's mic.
+        val actions = if (packageName == GOOGLE_APP) {
+            listOf(ACTION_VOICE_ASSIST, Intent.ACTION_ASSIST, Intent.ACTION_VOICE_COMMAND)
+        } else {
+            listOf(Intent.ACTION_VOICE_COMMAND, Intent.ACTION_ASSIST)
+        }
+        for (action in actions) {
             val intent = Intent(action).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (pm.resolveActivity(intent, 0) == null) continue
             if (runCatching { context.startActivity(intent) }.isSuccess) return true
         }
         return false
     }
+
+    private const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
+    private const val ACTION_VOICE_ASSIST = "android.intent.action.VOICE_ASSIST"
 
     /**
      * Whether Android would drop an assistant AARE opens on the phone now ([startOnPhone] doesn't

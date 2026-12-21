@@ -135,7 +135,16 @@ class PhoneAssistantController(
     }
 
     private fun advance(state: PhoneAssistantSession.State) {
-        if (state == PhoneAssistantSession.State.ENDED) { finish(keepFocus = false); return }
+        if (state == PhoneAssistantSession.State.ENDED) {
+            val pkg = packageName
+            finish(keepFocus = false)
+            if (pkg != null && Privileged.now(context).voiceSession) {
+                scope.launch {
+                    withContext(Dispatchers.IO) { AppLauncher.hideVoiceSession(context, pkg) }
+                }
+            }
+            return
+        }
         if (state != lastState) {
             lastState = state
             onShown(PhoneAssistantShown(packageName.orEmpty(), label, state))

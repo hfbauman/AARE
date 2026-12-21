@@ -31,7 +31,17 @@ class PrivilegedCommandTest {
     @Test fun voiceSession() {
         assertEquals(listOf("cmd", "settings", "get", "secure", "voice_interaction_service"), PrivilegedCommand.ActiveVoiceService.argv)
         assertEquals(listOf("cmd", "voiceinteraction", "show"), PrivilegedCommand.ShowVoiceSession.argv)
+        assertEquals(listOf("cmd", "settings", "get", "global", "power_button_long_press"), PrivilegedCommand.PowerLongPressSetting.argv)
+        assertEquals(listOf("input", "keyevent", "--longpress", "26"), PrivilegedCommand.PowerAssistKey.argv)
+        assertEquals(listOf("input", "keyevent", "231"), PrivilegedCommand.AssistKey.argv)
         assertEquals(listOf("cmd", "voiceinteraction", "hide"), PrivilegedCommand.HideVoiceSession.argv)
+        assertEquals(listOf("dumpsys", "voiceinteraction"), PrivilegedCommand.VoiceSessionDump.argv)
+        assertEquals(listOf("dumpsys", "window", "displays"), PrivilegedCommand.WindowDisplaysDump.argv)
+        assertEquals(listOf("input", "keyevent", "4"), PrivilegedCommand.BackKey.argv)
+        assertEquals(
+            listOf("am", "start", "-a", "android.intent.action.VOICE_ASSIST", "-p", "com.example.voice", "-f", "0x10000000"),
+            PrivilegedCommand.VoiceAssist("com.example.voice").argv,
+        )
         assertEquals(
             listOf("am", "start", "-a", "android.intent.action.VOICE_COMMAND", "-p", "com.example.voice", "-f", "0x10000000"),
             PrivilegedCommand.VoiceCommand("com.example.voice").argv,
@@ -47,8 +57,10 @@ class PrivilegedCommandTest {
 
     @Test fun everyCommandHasATimeout() {
         val all = listOf(PrivilegedCommand.LocationEnabled(true), PrivilegedCommand.Wakeup, PrivilegedCommand.StartLocationBridge("a.b"),
-            PrivilegedCommand.ActiveVoiceService, PrivilegedCommand.ShowVoiceSession, PrivilegedCommand.HideVoiceSession,
-            PrivilegedCommand.VoiceCommand("a.b"))
+            PrivilegedCommand.ActiveVoiceService, PrivilegedCommand.ShowVoiceSession, PrivilegedCommand.PowerLongPressSetting,
+            PrivilegedCommand.PowerAssistKey, PrivilegedCommand.AssistKey, PrivilegedCommand.HideVoiceSession,
+            PrivilegedCommand.VoiceSessionDump, PrivilegedCommand.WindowDisplaysDump, PrivilegedCommand.BackKey,
+            PrivilegedCommand.VoiceAssist("a.b"), PrivilegedCommand.VoiceCommand("a.b"))
         for (c in all) assertTrue(c.argv.toString(), c.timeoutMs in 1..15_000)
     }
 
@@ -71,6 +83,8 @@ class PrivilegedCommandTest {
         assertFalse(show.succeeded(FixedRun(255, "")))
         assertFalse(PrivilegedCommand.HideVoiceSession.succeeded(FixedRun(0, "hideSessionFromSession() failed")))
         assertTrue(PrivilegedCommand.HideVoiceSession.succeeded(FixedRun(0, "")))
+        assertTrue(PrivilegedCommand.AssistKey.succeeded(FixedRun(0, "")))
+        assertFalse(PrivilegedCommand.AssistKey.succeeded(FixedRun(1, "SecurityException")))
     }
 
     @Test fun activeVoicePackage() {
@@ -80,5 +94,18 @@ class PrivilegedCommandTest {
         assertNull(PrivilegedCommand.voicePackage("null"))
         assertNull(PrivilegedCommand.voicePackage(""))
         assertNull(PrivilegedCommand.voicePackage("not a package/x"))
+    }
+
+    @Test fun voiceSessionShown() {
+        assertTrue(PrivilegedCommand.isVoiceSessionShown("  mToken=foo\n    mShown=true\n  mSession=bar"))
+        assertFalse(PrivilegedCommand.isVoiceSessionShown("  mToken=foo\n    mShown=false\n"))
+        assertFalse(PrivilegedCommand.isVoiceSessionShown(""))
+    }
+
+    @Test fun packageFocused() {
+        val focused = "  mCurrentFocus=Window{abc u0 com.google.android.googlequicksearchbox/com.google.android.apps.search.assistant.surfaces.voice.robin.ui.floaty.activity.FloatyActivity}\n"
+        assertTrue(PrivilegedCommand.isPackageFocused(focused, "com.google.android.googlequicksearchbox"))
+        assertFalse(PrivilegedCommand.isPackageFocused(focused, "net.prototux.aare"))
+        assertFalse(PrivilegedCommand.isPackageFocused("  mCurrentFocus=null\n", "com.google.android.googlequicksearchbox"))
     }
 }
