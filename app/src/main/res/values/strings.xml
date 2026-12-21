@@ -978,6 +978,11 @@
     <string name="assistant_hint">The steering-wheel voice button and the rail\'s microphone open this assistant. Assistants with a car app, such as Lapin, work best.</string>
     <string name="assistant_car_screen_toggle_title">Open assistants without a car app on the car screen</string>
     <string name="assistant_car_screen_toggle_subtitle">While parked, shows the assistant\'s voice UI on the car screen instead of the phone. While driving it opens on the phone, unless passenger mode is on. Needs root or Shizuku.</string>
+    <string name="assistant_transcript_service_label">AARE Assistant Transcript</string>
+    <string name="assistant_transcript_service_description">Mirrors live transcribed speech and replies from your phone assistant (such as Gemini) onto the car screen while a voice session is active. Reads nothing when the assistant is not active.</string>
+    <string name="assistant_transcript_title">Live transcript on car screen</string>
+    <string name="assistant_transcript_enabled">Enabled — mirrors live text from your phone assistant while active</string>
+    <string name="assistant_transcript_disabled">Tap to enable AARE Assistant Transcript in Accessibility settings</string>
 
     <!-- notif: notifications and in-car notices -->
     <string name="notif_channel_connection">Car connection</string>

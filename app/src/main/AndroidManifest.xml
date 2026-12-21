@@ -246,6 +246,20 @@
                 android:resource="@xml/mirror_touch_service" />
         </service>
 
+        <!-- Optional: live assistant transcript mirroring for phone assistants (e.g. Gemini). -->
+        <service
+            android:name=".host.AssistantTranscriptService"
+            android:exported="true"
+            android:label="@string/assistant_transcript_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/assistant_transcript_service" />
+        </service>
+
         <!-- A paired head unit with wireless Android Auto connected over Bluetooth. No
              android:permission: both actions are protected system broadcasts, and BLUETOOTH_CONNECT
              does not exist below API 31, so requiring it of the sender blocked delivery on 8-11. -->

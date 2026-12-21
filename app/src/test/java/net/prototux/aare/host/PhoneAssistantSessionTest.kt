@@ -61,6 +61,16 @@ class PhoneAssistantSessionTest {
     }
 
     @Test
+    fun transcriptActivityExtendsTheWait() {
+        s.onRecording(true, 0)
+        s.onRecording(false, 3_000)
+        assertEquals(State.WAITING, s.onActivity(10_000))
+        assertEquals(10_000 + PhoneAssistantSession.ANSWER_WAIT_MS, s.nextTick())
+        assertEquals(State.WAITING, s.onTick(3_000 + PhoneAssistantSession.ANSWER_WAIT_MS))
+        assertEquals(State.ENDED, s.onTick(10_000 + PhoneAssistantSession.ANSWER_WAIT_MS))
+    }
+
+    @Test
     fun playbackOverlappingWithFollowUpRecordingDoesNotCountAsAnswer() {
         s.onRecording(true, 0)
         s.onRecording(false, 2_000)

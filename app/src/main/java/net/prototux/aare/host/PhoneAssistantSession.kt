@@ -94,6 +94,15 @@ class PhoneAssistantSession(
         return changed(now)
     }
 
+    /** Live text arrived from the assistant (e.g. streaming reply): keep waiting from [now]. */
+    fun onActivity(now: Long): State {
+        if (!running) return state
+        if (!recording && !speaking && heardFrom) {
+            quietSince = now
+        }
+        return onTick(now)
+    }
+
     private fun changed(now: Long): State {
         if (recording || speaking) {
             heardFrom = true

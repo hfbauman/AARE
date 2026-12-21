@@ -1886,6 +1886,23 @@ private fun AssistantCard(settings: Settings) {
         Toggle(stringResource(R.string.assistant_links_title), stringResource(R.string.assistant_links_subtitle), links) {
             links = it; settings.assistantLinks = it
         }
+        val transcriptEnabled = net.prototux.aare.host.AssistantTranscriptService.isEnabled(ctx)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                ctx.startSafely(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.assistant_transcript_title), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(if (transcriptEnabled) R.string.assistant_transcript_enabled else R.string.assistant_transcript_disabled),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

@@ -149,8 +149,15 @@ internal fun PhoneAssistantBar(shown: PhoneAssistantShown, runtime: CarRuntime, 
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(shown.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(text), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val status = stringResource(text)
+                val liveText = shown.text?.takeIf { it.isNotBlank() }
+                val header = if (liveText != null) "${shown.label} · $status" else shown.label
+                Text(header, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (liveText != null) {
+                    Text(liveText, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(status, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             AssistantStopButton(bigStop, onStop)
         }

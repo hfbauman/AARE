@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.prototux.aare.DiagLog
@@ -21,7 +22,12 @@ import net.prototux.aare.launch.AppLauncher
 import net.prototux.aare.privileged.Privileged
 
 /** The phone assistant's session as the car screen shows it ([PhoneAssistantBar]). */
-data class PhoneAssistantShown(val packageName: String, val label: String, val state: PhoneAssistantSession.State)
+data class PhoneAssistantShown(
+    val packageName: String,
+    val label: String,
+    val state: PhoneAssistantSession.State,
+    val text: String? = null,
+)
 
 /**
  * A phone assistant (one without a car app) opened on the phone by the voice button, run as a
@@ -57,6 +63,8 @@ class PhoneAssistantController(
     private var focus: Any? = null
     private var watching = false
     private var lastState: PhoneAssistantSession.State? = null
+    private var transcript: String? = null
+    private var transcriptJob: Job? = null
 
     val running: Boolean get() = machine.running
 
@@ -98,6 +106,9 @@ class PhoneAssistantController(
             watch()
             DiagLog.add("phone assistant: session of $pkg started (music paused: ${focus != null})")
         }
+        transcript = null
+        AssistantTranscript.startSession(pkg)
+        watchTranscript()
         lastState = null
         seed()
     }
@@ -147,11 +158,27 @@ class PhoneAssistantController(
         }
         if (state != lastState) {
             lastState = state
-            onShown(PhoneAssistantShown(packageName.orEmpty(), label, state))
+            emitShown(state)
         }
         main.removeCallbacks(tick)
         val at = machine.nextTick()
         if (at >= 0) main.postAtTime(tick, at)
+    }
+
+    private fun emitShown(state: PhoneAssistantSession.State) {
+        onShown(PhoneAssistantShown(packageName.orEmpty(), label, state, transcript))
+    }
+
+    private fun watchTranscript() {
+        transcriptJob?.cancel()
+        transcriptJob = scope.launch(Dispatchers.Main.immediate) {
+            AssistantTranscript.text.collect { text ->
+                if (!machine.running || text == transcript) return@collect
+                transcript = text
+                if (!text.isNullOrBlank()) advance(machine.onActivity(now()))
+                if (machine.running) lastState?.let(::emitShown)
+            }
+        }
     }
 
     /** What already records or plays when it starts (the assistant may have been quicker than the callbacks). */
@@ -168,6 +195,10 @@ class PhoneAssistantController(
 
     private fun finish(keepFocus: Boolean) {
         main.removeCallbacks(tick)
+        transcriptJob?.cancel()
+        transcriptJob = null
+        transcript = null
+        AssistantTranscript.endSession()
         unwatch()
         if (!keepFocus) abandonFocus()
         carMic?.invoke(false)
