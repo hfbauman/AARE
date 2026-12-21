@@ -1167,6 +1167,7 @@ private fun CarScreenSettings(settings: Settings, refresh: Int, openFaces: () ->
                 Choices(stringResource(R.string.setup_choice_night_source), listOf(
                     Settings.NIGHT_SOURCE_CAR to stringResource(R.string.setup_choice_night_source_car),
                     Settings.NIGHT_SOURCE_LIGHT_SENSOR to stringResource(R.string.setup_choice_night_source_light_sensor),
+                    Settings.NIGHT_SOURCE_SUN to stringResource(R.string.setup_choice_night_source_sun),
                 ), nightSource) { nightSource = it; settings.nightSource = it }
             }
             Spacer(Modifier.height(12.dp))

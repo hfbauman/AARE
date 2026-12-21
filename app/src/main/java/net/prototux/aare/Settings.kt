@@ -381,8 +381,10 @@ class Settings(context: Context) {
 
     /**
      * Where [THEME_AUTO] takes night mode from: the car's own day/night signal ([NIGHT_SOURCE_CAR],
-     * the default) or the phone's ambient light sensor ([NIGHT_SOURCE_LIGHT_SENSOR], with
-     * hysteresis — see `LightNightDecider`). Has no effect with [THEME_DARK] or [THEME_LIGHT].
+     * the default), the phone's ambient light sensor ([NIGHT_SOURCE_LIGHT_SENSOR], with
+     * hysteresis — see `LightNightDecider`), or local sunrise/sunset computed from the phone's
+     * GPS location and clock ([NIGHT_SOURCE_SUN] — see `SunNightCalculator`). Has no effect with
+     * [THEME_DARK] or [THEME_LIGHT].
      */
     var nightSource: String
         get() = prefs.getString("night_source", NIGHT_SOURCE_CAR) ?: NIGHT_SOURCE_CAR
@@ -960,6 +962,7 @@ class Settings(context: Context) {
         const val CHROME_HIDE = "hide"
         const val NIGHT_SOURCE_CAR = "car"
         const val NIGHT_SOURCE_LIGHT_SENSOR = "light_sensor"
+        const val NIGHT_SOURCE_SUN = "sun"
         const val WALLPAPER_CUSTOM = "custom"
         /** The user's wallpaper photo, in the app's files. */
         const val WALLPAPER_FILE = "wallpaper.jpg"

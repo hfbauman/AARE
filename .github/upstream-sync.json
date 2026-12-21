@@ -1,0 +1,9 @@
+{
+  "upstreams": {
+    "aare": {
+      "repo": "prototux/AARE",
+      "last_merged_tag": "v1.6.0",
+      "last_merged_sha": "5d726fcdb4df43ba06dc56e52979a0082579a7f0"
+    }
+  }
+}

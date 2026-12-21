@@ -57,6 +57,7 @@ import net.prototux.aare.Settings
 import net.prototux.aare.car.Calls
 import net.prototux.aare.car.CarChrome
 import net.prototux.aare.car.DashboardInfo
+import net.prototux.aare.car.SunNightFeed
 import net.prototux.aare.faces.FaceNeed
 import net.prototux.aare.faces.FaceStore
 import net.prototux.aare.home.HomeAction
@@ -415,6 +416,9 @@ class CarRuntime(
     /** The phone's light sensor's night/day reading, while Settings.nightSource asks for it. */
     private var lightNight: Boolean? = null
     private var lightSensor: LightSensorFeed? = null
+    /** Sunrise/sunset night/day reading from phone GPS + clock, while Settings.nightSource asks for it. */
+    private var sunNight: Boolean? = null
+    private var sunFeed: SunNightFeed? = null
     /** Set by [stop]: a settings change queued before it must not start the light sensor again. */
     private var stopped = false
     /** The head unit's driver position. */
@@ -442,13 +446,18 @@ class CarRuntime(
     /** Applies the theme and bar position settings (also when they change during a drive). */
     private fun applyScreenSettings() {
         updateLightSensor()
+        updateSunNight()
         ui.assistantStopStyle = settings.assistantStopStyle
         val night = when (settings.carTheme) {
             Settings.THEME_DARK -> true
             Settings.THEME_LIGHT -> false
-            // The light sensor hasn't reported yet (just switched on, or unavailable): fall back
-            // to the car's own signal rather than guessing, so the screen doesn't start wrong.
-            else -> if (settings.nightSource == Settings.NIGHT_SOURCE_LIGHT_SENSOR) lightNight ?: carNight ?: true else carNight ?: true
+            // If the chosen phone source hasn't reported yet (just switched on, or unavailable),
+            // fall back to the car's own signal rather than guessing.
+            else -> when (settings.nightSource) {
+                Settings.NIGHT_SOURCE_LIGHT_SENSOR -> lightNight ?: carNight ?: true
+                Settings.NIGHT_SOURCE_SUN -> sunNight ?: carNight ?: true
+                else -> carNight ?: true
+            }
         }
         if (ui.night != night) {
             ui.night = night
@@ -545,6 +554,23 @@ class CarRuntime(
             lightSensor?.stop()
             lightSensor = null
             lightNight = null
+        }
+    }
+
+    /**
+     * Starts or stops the GPS sunrise/sunset night-mode feed: on only while [Settings.carTheme]
+     * is [Settings.THEME_AUTO] and [Settings.nightSource] is [Settings.NIGHT_SOURCE_SUN].
+     */
+    private fun updateSunNight() {
+        val wanted = !stopped && settings.carTheme == Settings.THEME_AUTO && settings.nightSource == Settings.NIGHT_SOURCE_SUN
+        if (wanted && sunFeed == null) {
+            val feed = SunNightFeed(context) { night -> sunNight = night; applyScreenSettings() }
+            sunFeed = feed
+            feed.start()
+        } else if (!wanted && sunFeed != null) {
+            sunFeed?.stop()
+            sunFeed = null
+            sunNight = null
         }
     }
 
@@ -650,6 +676,8 @@ class CarRuntime(
         playbackGuard.release()
         lightSensor?.stop()
         lightSensor = null
+        sunFeed?.stop()
+        sunFeed = null
         connections.values.forEach { it.release() }
         connections.clear()
         finished.clear()
