@@ -79,7 +79,8 @@ internal fun headerSpec(header: Header?, title: CarText? = null, headerAction: A
     HeaderSpec(
         title = header?.title ?: title,
         start = header?.startHeaderAction ?: headerAction,
-        end = header?.endHeaderActions.orEmpty() + strip?.actions.orEmpty(),
+        // Car App Library 1.7+ mirrors deprecated actionStrip into header.endHeaderActions; avoid rendering both.
+        end = header?.endHeaderActions?.takeIf { it.isNotEmpty() } ?: strip?.actions.orEmpty(),
     )
 
 /**
