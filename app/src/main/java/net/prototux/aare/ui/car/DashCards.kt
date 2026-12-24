@@ -325,7 +325,7 @@ internal fun PhoneCard(state: CarUiState, actions: CarActions, modifier: Modifie
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                         if (status != null) {
                             val fg = MaterialTheme.colorScheme.onSurface
-                            BatteryGauge(status.battery, status.charging, fg, fg.copy(alpha = 0.25f))
+                            BatteryGauge(status.battery, status.charging, fg, fg.copy(alpha = 0.25f), powerSave = status.powerSave)
                             Spacer(Modifier.width(6.dp))
                             FitText("${status.battery}%", MaterialTheme.typography.titleLarge, minSize = 12.sp)
                             if (status.charging) Icon(Icons.Rounded.Bolt, stringResource(R.string.phone_status_charging), Modifier.size(20.dp), tint = colors.accept)
@@ -341,7 +341,7 @@ internal fun PhoneCard(state: CarUiState, actions: CarActions, modifier: Modifie
                     if (status != null) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val fg = MaterialTheme.colorScheme.onSurface
-                            BatteryGauge(status.battery, status.charging, fg, fg.copy(alpha = 0.25f))
+                            BatteryGauge(status.battery, status.charging, fg, fg.copy(alpha = 0.25f), powerSave = status.powerSave)
                             Spacer(Modifier.width(8.dp))
                             Text("${status.battery}%", style = if (small) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall, maxLines = 1)
                             if (status.charging) Icon(Icons.Rounded.Bolt, stringResource(R.string.phone_status_charging), Modifier.size(28.dp), tint = colors.accept)

@@ -347,12 +347,21 @@ private fun Rail(state: CarUiState, actions: CarActions, horizontal: Boolean, ar
 }
 
 /** What a side rail has room for besides the clock, bell, menu and mic, from [sideRailFit]. */
-internal data class SideRailFit(val recentSlots: Int, val status: Boolean, val settings: Boolean, val phone: Boolean = true)
+internal data class SideRailFit(
+    val recentSlots: Int,
+    /** Secondary status widgets (weather, outside temperature). */
+    val status: Boolean,
+    val settings: Boolean,
+    val phone: Boolean = true,
+    /** Core phone status indicators (battery percentage and cellular signal), matching Android Auto. */
+    val phoneStatus: Boolean = true,
+)
 
 /**
  * Fits the side rail to its [height] inside the padding. Everything takes about 614 dp (clock and
- * bell 72, phone status and weather 54, the four apps 328, menu and mic 160), so on shorter screens
- * the phone status and weather go first, then Settings (the launcher has it), then Phone on 480 dp
+ * bell 72, phone battery/signal and weather 54, the four apps 328, menu and mic 160), so on shorter
+ * screens weather gives up its spot first while battery percentage and cell signal stay visible on
+ * standard car displays (480 dp+); then Settings (the launcher has it), then Phone on 480 dp
  * screens (#269: it was cut off; calls still show their card, and the launcher and the steering
  * wheel's call button open it). Dropping items rather than shrinking them keeps every button a full
  * touch target.
@@ -364,6 +373,8 @@ internal fun sideRailFit(height: Dp) = SideRailFit(
     settings = height >= 560.dp,
     // Clock and bell 72, navigation, media and Phone 244, menu and mic 160.
     phone = height >= 476.dp,
+    // Clock, bell, 2 apps, menu, mic, plus compact battery & signal (~420 dp): fits 480 dp+ head units.
+    phoneStatus = height >= 420.dp,
 )
 
 @Composable
@@ -458,12 +469,17 @@ private fun RailContent(state: CarUiState, actions: CarActions, horizontal: Bool
             Modifier.fillMaxHeight().width(railSize).background(container).padding(vertical = outerPadding).rotaryArea(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Short on room: only the clock stays, the rest (and the network icons) give up their place.
-            val widgets = if (fit.status) railWidgets else railWidgets.filter { it == RailWidget.CLOCK }
-            RailWidgets(widgets, state.weather.takeIf { state.weatherInBar }, phoneStatus, horizontal = false, spacing = 6.dp)
-            if (fit.status) {
+            // Short on room: weather/temperature give up their place first while clock, battery
+            // percentage and cell signal stay visible on standard car heights (480 dp+).
+            val widgets = when {
+                fit.status -> railWidgets
+                fit.phoneStatus -> railWidgets.filter { it == RailWidget.CLOCK || it == RailWidget.BATTERY }
+                else -> railWidgets.filter { it == RailWidget.CLOCK }
+            }
+            RailWidgets(widgets, state.weather.takeIf { state.weatherInBar }, phoneStatus, horizontal = false, spacing = 4.dp)
+            if (fit.phoneStatus && state.chrome.phoneSignal) {
                 Spacer(Modifier.height(4.dp))
-                if (state.chrome.phoneSignal) NetworkStatusIcons(phoneStatus)
+                NetworkStatusIcons(phoneStatus)
             }
             NotificationBell(state) { bell() }
             // The apps are the only weighted child, so they are measured last and are the part that

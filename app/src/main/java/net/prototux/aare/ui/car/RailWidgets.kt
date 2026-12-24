@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Thermostat
@@ -114,17 +113,10 @@ internal fun OutsideTemperatureWidget(carTemperature: Float?, weather: Weather?)
     }
 }
 
-/** Just the phone's battery (gauge, charging bolt or percent): one of the rail's status widgets. */
+/** Just the phone's battery (Material 3 Expressive pill and percentage): one of the rail's status widgets. */
 @Composable
 internal fun BatteryWidget(status: PhoneStatusInfo?) {
-    val s = status ?: return
-    val fg = MaterialTheme.colorScheme.onSurface
-    val dim = fg.copy(alpha = 0.25f)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        BatteryGauge(s.battery, s.charging, fg, dim)
-        if (s.charging) Icon(Icons.Rounded.Bolt, stringResource(R.string.phone_status_charging), tint = fg, modifier = Modifier.size(14.dp))
-        else Text("${s.battery}", style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
-    }
+    BatteryStatusIndicator(status)
 }
 
 /**
