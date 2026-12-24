@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.car.app.model.Action
 import androidx.car.app.model.Alert
 import androidx.car.app.model.AlertCallback
 import androidx.car.app.model.CarIcon
@@ -16,6 +17,8 @@ import androidx.car.app.navigation.model.PlaceListNavigationTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.focusGroup
@@ -33,7 +37,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,9 +57,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -61,10 +70,19 @@ import kotlinx.coroutines.delay
 import net.prototux.aare.R
 import net.prototux.aare.ui.car.CarFocusVisibility
 import net.prototux.aare.ui.car.LocalInSplitPane
+import net.prototux.aare.ui.theme.LocalCarDimens
 import net.prototux.aare.ui.theme.OverMap
+import net.prototux.aare.host.templates.CarIconView
+import net.prototux.aare.host.templates.CarTextView
 import net.prototux.aare.host.templates.LocalCompactMap
+import net.prototux.aare.host.templates.LocalTemplateHost
 import net.prototux.aare.host.templates.RenderTemplate
 import net.prototux.aare.host.templates.TemplateHost
+import net.prototux.aare.host.templates.carColor
+import net.prototux.aare.host.templates.contentColorOn
+import net.prototux.aare.host.templates.isSet
+import net.prototux.aare.host.templates.narrow
+import net.prototux.aare.host.templates.panelWidth
 import net.prototux.aare.ui.car.LocalCardOutline
 import net.prototux.aare.ui.car.carClickable
 
@@ -135,7 +153,16 @@ fun CarAppScreen(conn: CarAppConnection, runtime: CarRuntime, modifier: Modifier
             val card = LocalCardOutline.current
             Box(Modifier.fillMaxSize().carClickable(card ?: RectangleShape, card = card != null, onClick = onOpen))
         }
-        conn.alert?.let { OverMap { AlertCard(it, conn, host, Modifier.align(Alignment.TopCenter)) } }
+        conn.alert?.let { alert ->
+            OverMap {
+                CompositionLocalProvider(LocalTemplateHost provides host) {
+                    BoxWithConstraints(Modifier.fillMaxSize().padding(LocalCarDimens.current.gutter)) {
+                        val width = if (narrow) maxWidth else panelWidth()
+                        AlertCard(alert, conn, host, Modifier.align(Alignment.BottomStart).width(width))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -178,7 +205,7 @@ private fun AppMessage(conn: CarAppConnection, message: String?, retry: (() -> U
     }
 }
 
-/** Car app alerts (e.g. "Accept new route?"): a card with up to two actions and an optional timeout. */
+/** Car app alerts (e.g. "Police reported ahead", "Accept new route?"): a start-column card with up to two actions and an optional timeout. */
 @Composable
 private fun AlertCard(alert: Alert, conn: CarAppConnection, host: TemplateHost, modifier: Modifier) {
     LaunchedEffect(alert) {
@@ -188,29 +215,77 @@ private fun AlertCard(alert: Alert, conn: CarAppConnection, host: TemplateHost, 
             conn.dismissAlert()
         }
     }
+    val scheme = MaterialTheme.colorScheme
+    val r = LocalCarDimens.current.cardRadius
     Column(
-        modifier.padding(16.dp).widthIn(max = 640.dp).fillMaxWidth().clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(20.dp),
+        modifier
+            .shadow(8.dp, RoundedCornerShape(r))
+            .clip(RoundedCornerShape(r))
+            .background(scheme.surfaceContainerHighest)
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
+            .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            alert.icon?.let { icon -> host.loadIcon(icon, 96)?.let { Image(it, null, Modifier.size(48.dp)); Spacer(Modifier.width(16.dp)) } }
+            alert.icon?.let { icon ->
+                CarIconView(icon, 48.dp)
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(alert.title.toString(), style = MaterialTheme.typography.titleMedium)
-                alert.subtitle?.let { Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                CarTextView(alert.title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface, maxLines = 2)
+                alert.subtitle?.let {
+                    Spacer(Modifier.height(2.dp))
+                    CarTextView(it, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 2)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(40.dp).clip(CircleShape)
+                    .carClickable(CircleShape) {
+                        runCatching { alert.callbackDelegate?.sendCancel(AlertCallback.REASON_USER_ACTION, host.done) }
+                        conn.dismissAlert()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
             }
         }
         if (alert.actions.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 alert.actions.forEach { action ->
-                    Text(
-                        action.title?.toString() ?: stringResource(R.string.common_ok), style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.secondaryContainer)
+                    val primary = action.flags and Action.FLAG_PRIMARY != 0
+                    val customBg = action.backgroundColor.isSet()
+                    val bg = when {
+                        customBg -> carColor(action.backgroundColor, scheme.secondaryContainer)
+                        primary -> scheme.primary
+                        else -> scheme.secondaryContainer
+                    }
+                    val fg = when {
+                        customBg -> contentColorOn(bg)
+                        primary -> scheme.onPrimary
+                        else -> scheme.onSecondaryContainer
+                    }
+                    Row(
+                        Modifier.weight(1f).heightIn(min = 52.dp).clip(MaterialTheme.shapes.large).background(bg)
                             .carClickable(MaterialTheme.shapes.large) {
                                 runCatching { action.onClickDelegate?.sendClick(host.done) }
                                 conn.dismissAlert()
-                            }.padding(horizontal = 28.dp, vertical = 16.dp),
-                    )
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        action.icon?.let { icon ->
+                            CarIconView(icon, 24.dp, monochromeTint = fg)
+                            if (action.title != null) Spacer(Modifier.width(8.dp))
+                        }
+                        val title = action.title
+                        if (title != null) {
+                            CarTextView(title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+                        } else if (action.icon == null) {
+                            Text(stringResource(R.string.common_ok), style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
