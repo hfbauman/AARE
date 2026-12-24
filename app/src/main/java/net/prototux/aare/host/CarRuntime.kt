@@ -193,6 +193,18 @@ class CarRuntime(
     @Volatile override var carHeading: Float? = null
     // From the setting at once: an app asking before the car's first sensor batch must get the right answer.
     @Volatile override var carLocationShared: Boolean = settings.carGpsForPhone
+    @Volatile override var vehicleType: String? = null
+        private set
+
+    /** Updates the active head unit's vehicle type override and broadcasts it to hosted navigation apps. */
+    fun updateVehicleType(type: String?) {
+        vehicleType = type
+        if (!type.isNullOrBlank()) {
+            for (pkg in navigationPackages()) {
+                VehicleTypeBroadcast.send(context, pkg, type)
+            }
+        }
+    }
 
     override fun contentLimit(type: Int): Int = when (type) {
         // Android Auto's usual limits: generous when parked, shorter lists while driving.

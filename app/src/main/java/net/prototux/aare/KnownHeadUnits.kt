@@ -72,6 +72,28 @@ class KnownHeadUnits(context: Context) {
     fun calibrated(): Map<String, String> = prefs.all.keys.filter { it.endsWith(CALIBRATION) }
         .map { it.removeSuffix(CALIBRATION) }.associateWith { carName(it) ?: it }
 
+    /** Per-head-unit vehicle type for navigation apps (e.g. "PRIVATE", "MOTORCYCLE"), or null for Automatic. */
+    fun vehicleType(address: String): String? =
+        prefs.getString(key(address) + VEHICLE_TYPE, null)?.takeIf { it.isNotBlank() }
+
+    /** Saves (or with null, clears) [address]'s vehicle type override. */
+    fun setVehicleType(address: String, type: String?) {
+        if (address.isBlank()) return
+        prefs.edit {
+            if (type.isNullOrBlank()) remove(key(address) + VEHICLE_TYPE)
+            else putString(key(address) + VEHICLE_TYPE, type.trim().uppercase())
+        }
+    }
+
+    /** Remembered head units (address to display name), most recently seen first. */
+    fun knownList(): List<Pair<String, String>> {
+        val all = prefs.all
+        return all.keys.filter { it.endsWith(CAR) }
+            .map { it.removeSuffix(CAR) }
+            .sortedByDescending { (all[it + SEEN] as? Long) ?: 0L }
+            .map { addr -> addr to (all[addr + CAR] as? String).orEmpty().ifBlank { addr } }
+    }
+
     /** A wireless session to [address] got as far as service discovery once: it does work wirelessly. [carName]: see [put]. */
     fun markWirelessWorked(address: String, carName: String) {
         if (address.isBlank()) return
@@ -118,6 +140,9 @@ class KnownHeadUnits(context: Context) {
         private const val SEEN = "#seen"
         private const val QUIRK = "#quirk_"
         private const val CALIBRATION = "#touch_calibration"
+        private const val VEHICLE_TYPE = "#vehicle_type"
+        const val VEHICLE_TYPE_PRIVATE = "PRIVATE"
+        const val VEHICLE_TYPE_MOTORCYCLE = "MOTORCYCLE"
         /** Head units kept: more than a phone meets, few enough to stay a small file. */
         const val MAX = 32
 

@@ -57,6 +57,24 @@ class KnownHeadUnitsCalibrationTest {
         assertNull(known.quirks(car).askProjectionSeconds)
     }
 
+    @Test fun vehicleTypeIsKeptPerHeadUnitAndForgotten() {
+        val car = "00:14:09:A6:C1:A7"
+        val bike = "AA:BB:CC:DD:EE:FF"
+        known.name(car, "Car")
+        known.name(bike, "Motorcycle")
+        assertNull(known.vehicleType(car))
+        known.setVehicleType(car, KnownHeadUnits.VEHICLE_TYPE_PRIVATE)
+        known.setVehicleType(bike, KnownHeadUnits.VEHICLE_TYPE_MOTORCYCLE)
+        assertEquals("PRIVATE", known.vehicleType("00:14:09:a6:c1:a7"))
+        assertEquals("MOTORCYCLE", known.vehicleType(bike))
+        assertEquals(setOf(car to "Car", bike to "Motorcycle"), known.knownList().toSet())
+        known.setVehicleType(car, null)
+        assertNull(known.vehicleType(car))
+        assertEquals("MOTORCYCLE", known.vehicleType(bike))
+        known.forgetCar("Motorcycle")
+        assertNull(known.vehicleType(bike))
+    }
+
     /** SharedPreferences in memory: unit tests only see the platform's stubs. */
     private class MemoryPrefs : SharedPreferences {
         val map = mutableMapOf<String, Any?>()

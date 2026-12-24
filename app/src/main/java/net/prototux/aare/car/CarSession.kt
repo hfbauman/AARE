@@ -330,6 +330,7 @@ class CarSession(
         calibrationCarName = response.displayName.ifBlank { headUnitName }
         touchCalibration = runCatching { KnownHeadUnits(context).calibration(calibrationKey) }
             .onFailure { Log.w(TAG, "can't read the touch calibration", it) }.getOrNull()
+        val headUnitVehicleType = runCatching { KnownHeadUnits(context).vehicleType(carKey(response)) }.getOrNull()
         CarData.discovered(response, owner = this, forceElectric = vehicleOverride?.forceElectric == true)
         val rhd = response.driverPosition == DriverPosition.DRIVER_POSITION_RIGHT
         val quirks = vehicleOverride
@@ -341,6 +342,7 @@ class CarSession(
             if (quirks?.exitToCar == false) runtime.exitToCar = null
             runtime.exitLabel = ExitLabel.of(quirks?.exitLabel, response.displayName, id.make, carFixes = quirks?.builtInFixes == true)
             runtime.refreshApps()
+            runtime.updateVehicleType(headUnitVehicleType)
         }
         val channels = ArrayList<ServiceChannel>()
         // Input services are resolved after the loop, once the main display id is known: a car with

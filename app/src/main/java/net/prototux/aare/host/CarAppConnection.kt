@@ -429,6 +429,9 @@ class CarAppConnection(
                 status = Status.READY
                 readyAt = android.os.SystemClock.elapsedRealtime()
                 screenStack = emptyList() // a new session: its first template is never a refresh
+                if (info.isNavigation && !cluster) {
+                    env.vehicleType?.let { VehicleTypeBroadcast.send(context, info.packageName, it) }
+                }
                 fetchTemplate()
                 applyVisibility()
                 // An intent that came in after onAppCreate took the pending one (still CONNECTING then).

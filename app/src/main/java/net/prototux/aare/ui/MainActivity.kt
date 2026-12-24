@@ -2215,16 +2215,32 @@ private fun QuirkRow(title: String, subtitle: String, value: QuirkChoice, onLabe
 private fun CarQuirksCard(settings: Settings) {
     val ctx = LocalContext.current
     val known = remember { KnownHeadUnits(ctx) }
-    val car = remember { settings.lastHeadUnit?.takeIf { known.carName(it) != null } }
+    val cars = remember { known.knownList() }
+    val defaultCar = remember(cars) {
+        settings.lastHeadUnit?.takeIf { known.carName(it) != null } ?: cars.firstOrNull()?.first
+    }
+    var selectedCar by remember(defaultCar) { mutableStateOf(defaultCar) }
     Section(stringResource(R.string.quirks_section_title)) {
         Text(stringResource(R.string.quirks_subtitle), style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(4.dp))
         Text(stringResource(R.string.quirks_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
-        if (car == null) {
+        if (selectedCar == null) {
             Text(stringResource(R.string.quirks_no_car), style = MaterialTheme.typography.bodyMedium)
         } else {
-            CarQuirkRows(car, known)
+            if (cars.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cars.forEach { (addr, name) ->
+                        FilterChip(
+                            selected = addr.equals(selectedCar, ignoreCase = true),
+                            onClick = { selectedCar = addr },
+                            label = { Text(name, maxLines = 1) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            CarQuirkRows(selectedCar!!, known)
         }
     }
 }
@@ -2232,10 +2248,15 @@ private fun CarQuirksCard(settings: Settings) {
 @Composable
 private fun CarQuirkRows(car: String, known: KnownHeadUnits) {
     var q by remember(car) { mutableStateOf(known.quirks(car)) }
+    var vehicleType by remember(car) { mutableStateOf(known.vehicleType(car)) }
     fun set(next: QuirkSettings) { q = next; known.setQuirks(car, next) }
     val on = stringResource(R.string.quirks_on)
     val off = stringResource(R.string.quirks_off)
     Text(stringResource(R.string.quirks_for_car, known.carName(car).orEmpty().ifBlank { car }), style = MaterialTheme.typography.titleSmall)
+    VehicleTypeRow(vehicleType) {
+        vehicleType = it
+        known.setVehicleType(car, it)
+    }
     QuirkRow(stringResource(R.string.quirks_pixel_aspect_title), stringResource(R.string.quirks_pixel_aspect_subtitle), q.pixelAspect, on, off) {
         set(q.copy(pixelAspect = it))
     }
@@ -2283,6 +2304,26 @@ private fun CarQuirkRows(car: String, known: KnownHeadUnits) {
         set(q.copy(startVideoOnFocus = it))
     }
     AskProjectionRow(q.askProjectionSeconds) { set(q.copy(askProjectionSeconds = it)) }
+}
+
+/** Per-head-unit vehicle type broadcast to navigation apps (Automatic / Private / Motorcycle). */
+@Composable
+private fun VehicleTypeRow(value: String?, onSelect: (String?) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        Text(stringResource(R.string.quirks_vehicle_type_title), style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource(R.string.quirks_vehicle_type_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        val options = listOf<Pair<String?, String>>(
+            null to stringResource(R.string.quirks_automatic),
+            KnownHeadUnits.VEHICLE_TYPE_PRIVATE to stringResource(R.string.quirks_vehicle_type_private),
+            KnownHeadUnits.VEHICLE_TYPE_MOTORCYCLE to stringResource(R.string.quirks_vehicle_type_motorcycle),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (v, label) ->
+                FilterChip(selected = v == value, onClick = { onSelect(v) }, label = { Text(label, maxLines = 1) })
+            }
+        }
+    }
 }
 
 /** "Ask to be shown at connection": Automatic (null), Off (0), or how many seconds to keep asking. */

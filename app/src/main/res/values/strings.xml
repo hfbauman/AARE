@@ -205,6 +205,10 @@
     <string name="quirks_seconds">%1$d s</string>
     <string name="quirks_start_video_on_focus_title">Start video on focus</string>
     <string name="quirks_start_video_on_focus_subtitle">Try On when the car acks every frame but keeps its own screen. On: the video starts only once the car hands over its screen. Off: as soon as the car is ready for it, as usual. Some Mazda Connect units need On.</string>
+    <string name="quirks_vehicle_type_title">Vehicle type (navigation apps)</string>
+    <string name="quirks_vehicle_type_subtitle">Broadcasts this vehicle type to navigation apps (such as patched Waze) when connected to this head unit. Automatic leaves the app\'s own setting alone.</string>
+    <string name="quirks_vehicle_type_private">Private</string>
+    <string name="quirks_vehicle_type_motorcycle">Motorcycle</string>
     <string name="vehicles_malformed_at">vehicles.json has an error at line %1$d, column %2$d (%3$s): its rules are ignored.</string>
     <string name="vehicles_malformed">vehicles.json can\'t be used (%1$s): its rules are ignored.</string>
     <string name="setup_tagline">Open-source car projection</string>
