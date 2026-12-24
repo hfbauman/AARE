@@ -93,7 +93,7 @@ import kotlin.math.roundToInt
 /** Bounds (in root px) of the map and of everything floating over it. */
 internal class ObstructionRegistry {
     var map by mutableStateOf(Rect.Zero)
-    val rects = mutableStateMapOf<Any, Rect>()
+    val rects = mutableStateMapOf<Any, Pair<Rect, MapGeometry.CutAxis>>()
 }
 
 internal val LocalObstructions = staticCompositionLocalOf<ObstructionRegistry?> { null }
@@ -111,12 +111,13 @@ internal val LocalCompactMap = staticCompositionLocalOf { false }
  * app, and it swallows touches so they do not reach the map gesture layer underneath.
  */
 @Composable
-internal fun Modifier.obstructsMap(): Modifier {
+internal fun Modifier.obstructsMap(axis: MapGeometry.CutAxis = MapGeometry.CutAxis.ANY): Modifier {
     val registry = LocalObstructions.current ?: return this
     val key = remember { Any() }
+    val currentAxis by rememberUpdatedState(axis)
     DisposableEffect(registry) { onDispose { registry.rects.remove(key) } }
     return this
-        .onGloballyPositioned { registry.rects[key] = it.boundsInRoot() }
+        .onGloballyPositioned { registry.rects[key] = it.boundsInRoot() to currentAxis }
         .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
 }
 
@@ -196,11 +197,11 @@ internal fun MapScaffold(
                 if (!panMode) {
                     overlay()
                     if (!actionStrip?.actions.isNullOrEmpty()) {
-                        ActionStripView(actionStrip, ActionLook.MapStrip, vertical = false, Modifier.align(Alignment.TopEnd).obstructsMap())
+                        ActionStripView(actionStrip, ActionLook.MapStrip, vertical = false, Modifier.align(Alignment.TopEnd).obstructsMap(MapGeometry.CutAxis.VERTICAL))
                     }
                 }
                 if (!mapActionStrip?.actions.isNullOrEmpty()) {
-                    ActionStripView(mapActionStrip, ActionLook.MapStrip, vertical = true, Modifier.align(Alignment.BottomEnd).obstructsMap())
+                    ActionStripView(mapActionStrip, ActionLook.MapStrip, vertical = true, Modifier.align(Alignment.BottomEnd).obstructsMap(MapGeometry.CutAxis.HORIZONTAL))
                 }
             }
         }
@@ -237,7 +238,7 @@ private fun ReportAreas(registry: ObstructionRegistry, panState: androidx.compos
             .distinctUntilChanged()
             .collect { (map, rects, pan) ->
                 if (map.width <= 0f || map.height <= 0f) return@collect
-                val whole = MapGeometry.unobstructed(map.toBox(), rects.map { it.toBox() })
+                val whole = MapGeometry.unobstructedObstacles(map.toBox(), rects.map { (rect, axis) -> MapGeometry.Obstacle(rect.toBox(), axis) })
                 // never more than a quarter of the free height, so a small card keeps a usable area
                 val inset = bottomInsetPx.coerceIn(0f, maxOf(0f, whole.height / 4f))
                 val free = MapGeometry.Box(whole.left, whole.top, whole.right, whole.bottom - inset)
@@ -455,7 +456,8 @@ internal fun BoxWithConstraintsScope.MapContentCard(content: @Composable () -> U
     } else {
         Modifier.align(Alignment.TopStart).width(panelWidth()).fillMaxHeight()
     }
-    CarCard(m.shadow(8.dp, RoundedCornerShape(r)).obstructsMap()) { content() }
+    val axis = if (narrow) MapGeometry.CutAxis.VERTICAL else MapGeometry.CutAxis.HORIZONTAL
+    CarCard(m.shadow(8.dp, RoundedCornerShape(r)).obstructsMap(axis)) { content() }
 }
 
 // ---------------------------------------------------------------- templates

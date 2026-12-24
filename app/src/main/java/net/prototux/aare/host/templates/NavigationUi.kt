@@ -83,15 +83,17 @@ internal fun NavigationTemplateView(t: NavigationTemplate) {
         val info = t.navigationInfo
         val estimate = t.destinationTravelEstimate.takeIf { !compact }
         val width = if (narrow) maxWidth else panelWidth()
+        val topAxis = if (narrow || compact) MapGeometry.CutAxis.VERTICAL else MapGeometry.CutAxis.HORIZONTAL
         val top = Modifier.align(Alignment.TopStart).width(width)
         when (info) {
-            is RoutingInfo -> if (compact) CompactRoutingCard(info, t.backgroundColor, top.obstructsMap()) else RoutingCard(info, t.backgroundColor, top.obstructsMap())
-            is MessageInfo -> MessageInfoCard(info, t.backgroundColor, top.obstructsMap())
+            is RoutingInfo -> if (compact) CompactRoutingCard(info, t.backgroundColor, top.obstructsMap(topAxis)) else RoutingCard(info, t.backgroundColor, top.obstructsMap(topAxis))
+            is MessageInfo -> MessageInfoCard(info, t.backgroundColor, top.obstructsMap(topAxis))
         }
         if (estimate != null) {
             // narrow screens: leave room for the map action strip at the bottom end
             val w = if (narrow) maxWidth - MapActionStripRoom else width
-            TravelEstimateCard(estimate, Modifier.align(Alignment.BottomStart).width(w).obstructsMap())
+            val bottomAxis = if (narrow) MapGeometry.CutAxis.VERTICAL else MapGeometry.CutAxis.HORIZONTAL
+            TravelEstimateCard(estimate, Modifier.align(Alignment.BottomStart).width(w).obstructsMap(bottomAxis))
         }
     }
 }

@@ -1,6 +1,8 @@
 package net.prototux.aare.host.templates
 
 import net.prototux.aare.host.templates.MapGeometry.Box
+import net.prototux.aare.host.templates.MapGeometry.CutAxis
+import net.prototux.aare.host.templates.MapGeometry.Obstacle
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -19,6 +21,17 @@ class MapGeometryTest {
         val mapStrip = Box(920f, 250f, 988f, 488f) // map controls, bottom end
         val free = MapGeometry.unobstructed(map, listOf(card, eta, mapStrip))
         assertEquals(Box(412f, 0f, 920f, 500f), free)
+    }
+
+    @Test
+    fun shortLandscapeRoutingCardStillTrimsStartColumn() {
+        val wide = Box(0f, 0f, 1280f, 720f)
+        val card = Obstacle(Box(16f, 16f, 460f, 190f), CutAxis.HORIZONTAL)
+        val eta = Obstacle(Box(16f, 610f, 460f, 704f), CutAxis.HORIZONTAL)
+        val actionStrip = Obstacle(Box(960f, 16f, 1264f, 88f), CutAxis.VERTICAL)
+        val mapStrip = Obstacle(Box(1192f, 380f, 1264f, 704f), CutAxis.HORIZONTAL)
+        val free = MapGeometry.unobstructedObstacles(wide, listOf(card, eta, actionStrip, mapStrip))
+        assertEquals(Box(460f, 88f, 1192f, 720f), free)
     }
 
     @Test

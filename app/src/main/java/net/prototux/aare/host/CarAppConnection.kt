@@ -343,14 +343,16 @@ class CarAppConnection(
         if (r == visibleArea) return
         visibleArea = Rect(r)
         val cb = surfaceCallback ?: return
-        if (surface != null) call("onVisibleAreaChanged") { cb.onVisibleAreaChanged(r, it) }
+        val container = surface ?: return
+        clamped(r, container)?.let { area -> call("onVisibleAreaChanged") { cb.onVisibleAreaChanged(area, it) } }
     }
 
     fun setStableArea(r: Rect) {
         if (r == stableArea) return
         stableArea = Rect(r)
         val cb = surfaceCallback ?: return
-        if (surface != null) call("onStableAreaChanged") { cb.onStableAreaChanged(r, it) }
+        val container = surface ?: return
+        clamped(r, container)?.let { area -> call("onStableAreaChanged") { cb.onStableAreaChanged(area, it) } }
     }
 
     fun scroll(dx: Float, dy: Float) = surfaceCallback?.let { runCatching { it.onScroll(dx, dy) } }
@@ -358,14 +360,24 @@ class CarAppConnection(
     fun scale(fx: Float, fy: Float, factor: Float) = surfaceCallback?.let { runCatching { it.onScale(fx, fy, factor) } }
     fun click(x: Float, y: Float) = surfaceCallback?.let { if (apiLevel >= CarAppApiLevels.LEVEL_5) runCatching { it.onClick(x, y) } }
 
+    private fun clamped(r: Rect, container: SurfaceContainer): Rect? {
+        val out = Rect(
+            r.left.coerceIn(0, container.width),
+            r.top.coerceIn(0, container.height),
+            r.right.coerceIn(0, container.width),
+            r.bottom.coerceIn(0, container.height),
+        )
+        return out.takeIf { it.right > it.left && it.bottom > it.top }
+    }
+
     private fun sendSurface() {
         val cb = surfaceCallback ?: return
         val container = surface ?: return
         call("onSurfaceAvailable") { cb.onSurfaceAvailable(Bundleable.create(container), it) }
         surfaceGoneSent = false
         if (sessionSurfaceSize == null) sessionSurfaceSize = container.size()
-        visibleArea?.let { r -> call("onVisibleAreaChanged") { cb.onVisibleAreaChanged(r, it) } }
-        stableArea?.let { r -> call("onStableAreaChanged") { cb.onStableAreaChanged(r, it) } }
+        visibleArea?.let { r -> clamped(r, container)?.let { area -> call("onVisibleAreaChanged") { cb.onVisibleAreaChanged(area, it) } } }
+        stableArea?.let { r -> clamped(r, container)?.let { area -> call("onStableAreaChanged") { cb.onStableAreaChanged(area, it) } } }
     }
 
     // ------------------------------------------------------------------ handshake
